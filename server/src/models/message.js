@@ -17,6 +17,14 @@ export const messageSchema = new mongoose.Schema(
             type: String,
             required: true,
         },
+        replyTo: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Message',
+        },
+        forwardedFrom: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Message',
+        },
         read: {
             type: Boolean,
             default: false,

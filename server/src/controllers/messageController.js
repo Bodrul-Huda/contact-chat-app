@@ -1,16 +1,81 @@
-import Message from '../models/messageModel.js';
+import mongoose from 'mongoose';
+import Message from '../models/message.js';
 import Chat from '../models/chat.js';
 
 
 export const createMessage = async (req, res) => {
     try {
-        const newMessage = new Message(req.body);
-        const savedMessage = await newMessage.save();
+        const { chatId, text, replyTo, forwardedFrom } = req.body;
+        const chat = await Chat.findById(chatId);
+        if (!chat || !chat.members.some(member => member.equals(req.body.userId))) {
+            return res.status(404).json({ success: false, message: 'Conversation not found' });
+        }
 
-        // Update the chat's lastMessage field
-        await Chat.findByIdAndUpdate(req.body.chatId, { lastMessage: savedMessage._id, $inc: { unreadMessages: 1 } });
-        res.status(201).json(savedMessage);
+        if (replyTo && forwardedFrom) {
+            return res.status(400).json({ success: false, message: 'A message cannot be both a reply and a forward' });
+        }
+
+        let messageText = text;
+        if (replyTo) {
+            if (!mongoose.isValidObjectId(replyTo)) {
+                return res.status(400).json({ success: false, message: 'Invalid reply message' });
+            }
+            const repliedMessage = await Message.findOne({ _id: replyTo, chatId });
+            if (!repliedMessage) {
+                return res.status(404).json({ success: false, message: 'Reply target not found in this conversation' });
+            }
+        }
+
+        if (forwardedFrom) {
+            if (!mongoose.isValidObjectId(forwardedFrom)) {
+                return res.status(400).json({ success: false, message: 'Invalid forwarded message' });
+            }
+            const sourceMessage = await Message.findById(forwardedFrom);
+            const sourceChat = sourceMessage ? await Chat.findById(sourceMessage.chatId) : null;
+            if (!sourceMessage || !sourceChat || !sourceChat.members.some(member => member.equals(req.body.userId))) {
+                return res.status(404).json({ success: false, message: 'Forwarded message not found' });
+            }
+            messageText = sourceMessage.text;
+        }
+
+        if (typeof messageText !== 'string' || !messageText.trim()) {
+            return res.status(400).json({ success: false, message: 'Message cannot be empty' });
+        }
+
+        const savedMessage = await Message.create({
+            chatId,
+            senderId: req.body.userId,
+            text: messageText.trim(),
+            ...(replyTo ? { replyTo } : {}),
+            ...(forwardedFrom ? { forwardedFrom } : {}),
+        });
+        await savedMessage.populate([
+            { path: 'replyTo', select: 'text senderId' },
+            { path: 'forwardedFrom', select: 'text senderId' },
+        ]);
+        chat.lastMessage = savedMessage._id;
+        await chat.save();
+
+        return res.status(201).json({ success: true, message: savedMessage });
     } catch (error) {
-        res.status(500).json({ message: 'Error creating message', error });
+        console.error('Create message error:', error);
+        return res.status(500).json({ success: false, message: 'Unable to send message' });
+    }
+};
+
+export const getAllMessages = async (req, res) => {
+    try {
+        const chat = await Chat.findById(req.params.chatId);
+        if (!chat || !chat.members.some(member => member.equals(req.body.userId))) {
+            return res.status(404).json({ success: false, message: 'Conversation not found' });
+        }
+        const messages = await Message.find({ chatId: req.params.chatId })
+            .populate('replyTo', 'text senderId')
+            .populate('forwardedFrom', 'text senderId')
+            .sort({ createdAt: 1 });
+        return res.status(200).json({ success: true, messages });
+    } catch (error) {
+        console.error('Fetch messages error:', error);
+        return res.status(500).json({ success: false, message: 'Unable to load messages' });
     }
 };

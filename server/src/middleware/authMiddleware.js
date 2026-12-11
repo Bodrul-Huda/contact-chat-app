@@ -10,7 +10,8 @@ export const authMiddleware = (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, config.jwtSecretKey);
-    req.body.userId = decoded.userId
+    req.body = req.body || {};
+    req.body.userId = decoded.userId;
 
     next();
   } catch (error) {

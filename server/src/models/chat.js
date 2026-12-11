@@ -5,10 +5,9 @@ const chatSchema = new mongoose.Schema({
         type: [{type: mongoose.Schema.Types.ObjectId, ref: 'User'}],
         required: true,
     },
-    lastMessages: {
-        type: [{
-            sender: {type: mongoose.Schema.Types.ObjectId, ref: 'message'},
-        }],
+    lastMessage: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Message',
     },
     unreadMessages: {
         type: Number,
