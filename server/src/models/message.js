@@ -25,6 +25,10 @@ export const messageSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: 'Message',
         },
+        delivered: {
+            type: Boolean,
+            default: false,
+        },
         read: {
             type: Boolean,
             default: false,

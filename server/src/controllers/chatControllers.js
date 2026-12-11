@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import Chat from '../models/chat.js';
+import Message from '../models/message.js';
 import { User } from '../models/user.js';
 
 export const createChat = async (req, res) => {
@@ -34,11 +36,26 @@ export const createChat = async (req, res) => {
 
 export const getAllChats = async (req, res) => {
     try {
-        const chats = await Chat.find({ members: req.body.userId })
+        const userId = new mongoose.Types.ObjectId(req.body.userId);
+        const chatIds = await Chat.find({ members: userId }).distinct('_id');
+        await Message.updateMany(
+            { chatId: { $in: chatIds }, senderId: { $ne: userId }, delivered: false },
+            { $set: { delivered: true } }
+        );
+        const chats = await Chat.find({ members: userId })
             .populate('members', 'username email profilePicture')
             .populate('lastMessage')
             .sort({ updatedAt: -1 });
-        return res.status(200).json({ success: true, chats });
+        const unreadCounts = await Message.aggregate([
+            { $match: { chatId: { $in: chats.map(chat => chat._id) }, senderId: { $ne: userId }, read: false } },
+            { $group: { _id: '$chatId', count: { $sum: 1 } } },
+        ]);
+        const unreadByChat = new Map(unreadCounts.map(({ _id, count }) => [String(_id), count]));
+        const chatsWithUnreadCounts = chats.map(chat => ({
+            ...chat.toObject(),
+            unreadCount: unreadByChat.get(String(chat._id)) || 0,
+        }));
+        return res.status(200).json({ success: true, chats: chatsWithUnreadCounts });
     } catch (error) {
         console.error('Fetch chats error:', error);
         return res.status(500).json({ success: false, message: 'Unable to load conversations' });
@@ -48,7 +65,7 @@ export const getAllChats = async (req, res) => {
 
 export const clearUnreadMessages = async (req, res) => {
     try {
-        const { chatId } = req.body.chatId;
+        const { chatId } = req.params;
         const userId = req.body.userId;
 
         const chat = await Chat.findById(chatId);
@@ -56,13 +73,12 @@ export const clearUnreadMessages = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Conversation not found' });
         }
 
-        const updatedChat = await Chat.findByIdAndUpdate(chatId, { $pull: { unreadMessages: userId } }, 
-            {unreadMessages: 0}, { new: true }).populate('members').populate('lastMessage');
+        await Message.updateMany(
+            { chatId, read: false, senderId: { $ne: userId } },
+            { $set: { read: true } }
+        );
 
-        
-            await Message.updateMany({ chatId, read: false, senderId: { $ne: userId } }, { $set: { read: true } });
-
-        return res.status(200).json({ success: true, message: 'Unread messages cleared', chat: updatedChat });
+        return res.status(200).json({ success: true, message: 'Unread messages cleared' });
     } catch (error) {
         console.error('Clear unread messages error:', error);
         return res.status(500).json({ success: false, message: 'Unable to clear unread messages' });

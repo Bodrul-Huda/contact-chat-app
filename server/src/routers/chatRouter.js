@@ -6,7 +6,7 @@ const router = express.Router();
 
 router.get('/', authMiddleware, getAllChats);
 router.post('/', authMiddleware, createChat);
-router.post('/clear-unread', authMiddleware, clearUnreadMessages);
+router.post('/:chatId/read', authMiddleware, clearUnreadMessages);
 // router.get('/:id', getChatById);
 
 export default router;

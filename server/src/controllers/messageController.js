@@ -69,6 +69,10 @@ export const getAllMessages = async (req, res) => {
         if (!chat || !chat.members.some(member => member.equals(req.body.userId))) {
             return res.status(404).json({ success: false, message: 'Conversation not found' });
         }
+        await Message.updateMany(
+            { chatId: req.params.chatId, senderId: { $ne: req.body.userId }, delivered: false },
+            { $set: { delivered: true } }
+        );
         const messages = await Message.find({ chatId: req.params.chatId })
             .populate('replyTo', 'text senderId')
             .populate('forwardedFrom', 'text senderId')

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import toast from "react-hot-toast";
-import { createNewChat, getAllChats } from "../../apiCalls/chat";
+import { clearUnreadMessageCount, createNewChat, getAllChats } from "../../apiCalls/chat";
 import { createNewMessage, getAllMessages } from "../../apiCalls/messages";
 import { getAllUsers } from "../../apiCalls/users";
-import { setAllChats, setAllUsers, setSelectedChat, setUser } from "../../redux/userSlice";
+import { markChatRead, setAllChats, setAllUsers, setSelectedChat, setUser } from "../../redux/userSlice";
 
 const icons = {
   search: "M21 21l-4.35-4.35m1.85-5.15a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z",
@@ -93,24 +93,42 @@ function Home() {
     }
 
     let active = true;
-    getAllMessages(selectedChat._id)
-      .then((response) => {
-        if (active) setMessages(response.messages || []);
-      })
-      .catch((error) => {
-        if (active) {
+    let initialLoad = true;
+    const loadMessages = async () => {
+      try {
+        let nextMessages = (await getAllMessages(selectedChat._id)).messages || [];
+        const hasUnreadIncoming = nextMessages.some((message) => String(message.senderId) !== String(user?._id) && !message.read);
+        if (hasUnreadIncoming) {
+          try {
+            await clearUnreadMessageCount(selectedChat._id);
+            nextMessages = nextMessages.map((message) => String(message.senderId) !== String(user?._id)
+              ? { ...message, delivered: true, read: true }
+              : message);
+            if (active) dispatch(markChatRead(selectedChat._id));
+          } catch (error) {
+            if (active && initialLoad) toast.error(error.response?.data?.message || "Could not mark messages as read");
+          }
+        }
+        if (active) setMessages(nextMessages);
+      } catch (error) {
+        if (active && initialLoad) {
           setMessages([]);
           toast.error(error.response?.data?.message || "Could not load messages");
         }
-      })
-      .finally(() => {
-        if (active) setLoadedMessagesForChat(selectedChat._id);
-      });
+      } finally {
+        if (active && initialLoad) setLoadedMessagesForChat(selectedChat._id);
+        initialLoad = false;
+      }
+    };
+
+    loadMessages();
+    const pollId = window.setInterval(loadMessages, 5000);
 
     return () => {
       active = false;
+      window.clearInterval(pollId);
     };
-  }, [selectedChat?._id]);
+  }, [dispatch, selectedChat?._id, user?._id]);
 
   const filteredUsers = allUsers.filter((contact) => {
     const searchText = query.trim().toLowerCase();
@@ -297,7 +315,10 @@ function Home() {
                       <button key={chat._id} type="button" onClick={() => { setReplyingTo(null); dispatch(setSelectedChat(chat)); setMobileChatOpen(true); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${active ? "border border-sky-300/20 bg-sky-400/10" : "border border-transparent hover:bg-sky-300/7"}`}>
                         <Avatar user={contact} />
                         <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{displayName(contact)}</span><span className="block truncate text-xs text-sky-100/45">{lastMessagePreview}</span></span>
-                        <span className="text-[10px] text-sky-100/35">{chat.lastMessage?.createdAt ? new Date(chat.lastMessage.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}</span>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-[10px] text-sky-100/35">{chat.lastMessage?.createdAt ? new Date(chat.lastMessage.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}</span>
+                          {chat.unreadCount > 0 && <span className="min-w-5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-4 text-white" aria-label={`${chat.unreadCount} unread messages`}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</span>}
+                        </span>
                       </button>
                     );
                   }) : <div className="px-3 py-6"><p className="text-sm text-sky-100/65">No conversations yet.</p><p className="mt-1 text-xs leading-5 text-sky-100/40">Search for someone above to start a conversation.</p></div>}
@@ -334,7 +355,15 @@ function Home() {
                               <p className="line-clamp-2 text-xs text-sky-50/75">{message.replyTo.text}</p>
                             </div>}
                             <p className="whitespace-pre-wrap wrap-break-word text-sm leading-6">{message.text}</p>
-                            <p className={`mt-1 text-right text-[10px] ${mine ? "text-sky-100/60" : "text-sky-100/35"}`}>{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>
+                            <p className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${mine ? "text-sky-100/60" : "text-sky-100/35"}`}>
+                              {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                              {mine && <span title={message.read ? "Seen" : message.delivered ? "Delivered" : "Sent"} aria-label={message.read ? "Seen" : message.delivered ? "Delivered" : "Sent"} className={message.read ? "text-cyan-300" : "text-sky-100/45"}>
+                                <svg className="h-3.5 w-5" viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="m2 8 4 4 8-9" />
+                                  {message.delivered && <path d="m9 8 4 4 8-9" />}
+                                </svg>
+                              </span>}
+                            </p>
                           </div>
                           <div className="flex shrink-0 gap-1 pb-1">
                             <button type="button" onClick={() => startReply(message)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/10 bg-[#071629]/70 text-sky-100/65 transition hover:bg-sky-300/15 hover:text-white" aria-label="Reply to message" title="Reply"><Icon name="reply" className="h-4 w-4" /></button>
