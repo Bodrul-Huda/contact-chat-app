@@ -11,7 +11,7 @@ import { displayName } from "./utils";
 
 function Sidebar({ mobileChatOpen, onOpenChat }) {
   const dispatch = useDispatch();
-  const { user, allUsers, allChats, selectedChat } = useSelector((state) => state.userReducer);
+  const { user, allUsers, allChats, onlineUsers, selectedChat } = useSelector((state) => state.userReducer);
   const [query, setQuery] = useState("");
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
 
@@ -86,6 +86,7 @@ function Sidebar({ mobileChatOpen, onOpenChat }) {
         loadingWorkspace={loadingWorkspace}
         allChats={allChats}
         allUsers={allUsers}
+        onlineUsers={onlineUsers}
         filteredUsers={filteredUsers}
         sortedChats={sortedChats}
         selectedChat={selectedChat}

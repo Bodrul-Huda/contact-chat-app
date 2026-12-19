@@ -2,6 +2,7 @@ import {User} from '../models/user.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import config from '../config/config.js';
+import { v2 as cloudinary } from 'cloudinary'
 
 
 export const signupController = async (req, res) => {
@@ -186,5 +187,28 @@ export const getAllUsersController = async (req, res) => {
   } catch (error) {
     console.error('Get all users error:', error);
     return res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export const uploadPictureController = async (req, res) => {
+  try {
+    const { userId, image } = req.body;
+
+    if (!image || !image.startsWith('data:image/')) {
+      return res.status(400).json({ success: false, message: 'Invalid image format' });
+    }
+
+    const profilePicture = await cloudinary.uploader.upload(image, {folder: 'chat-app'}  )
+
+    const user =await User.findByIdAndUpdate(userId, { profilePicture: profilePicture.secure_url }, { new: true });
+    
+    return res.status(200).json({
+      success: true,
+      message: 'Profile picture uploaded successfully',
+      data:user,
+    });
+  } catch (error) {
+    console.error('Upload picture error:', error);
+    return res.status(500).json({ success: false, message: 'Unable to upload profile picture' });
   }
 };

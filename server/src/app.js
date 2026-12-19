@@ -5,7 +5,6 @@ import chatRouter from './routers/chatRouter.js';
 import messageRouter from './routers/messageRouter.js';
 import http from 'http';
 import { Server } from 'socket.io';
-import io from '../../client/node_modules/socket.io-client/build/esm/browser-entrypoint';
 
 
 const app = express();
@@ -17,6 +16,11 @@ const io = new Server(server, {
     methods: ['GET', 'POST'],
   },
 });
+const onlineUsers = new Map();
+
+function getOnlineUserIds() {
+  return Array.from(onlineUsers.keys());
+}
 
 app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
 app.use(express.json({ limit: '2mb' }));
@@ -27,14 +31,51 @@ app.use('/api/messages', messageRouter);
 
 io.on('connection', (socket) => {
   socket.on('join-room', (userId) => {
-    socket.join(userId);
+    if (!userId) return;
+
+    const userRoom = String(userId);
+    socket.data.userId = userRoom;
+    socket.join(userRoom);
+
+    if (!onlineUsers.has(userRoom)) onlineUsers.set(userRoom, new Set());
+    onlineUsers.get(userRoom).add(socket.id);
+    io.emit('online-users', getOnlineUserIds());
   });
 
   socket.on('send-message', (message) => {
-    message.members.forEach((memberId) => {
-      io.to(message.members[0]).to(message.members[1]).emit('receive-message', message);
-      console.log(`Message sent to user ${memberId}:`, message);
-    });
+    if (!Array.isArray(message.members)) return;
+    message.members
+      .filter((memberId) => String(memberId) !== String(message.senderId))
+      .forEach((memberId) => io.to(String(memberId)).emit('receive-message', message));
+  });
+
+  socket.on('typing', ({ chatId, senderId, members } = {}) => {
+    if (!chatId || !senderId || !Array.isArray(members)) return;
+    members
+      .filter((memberId) => String(memberId) !== String(senderId))
+      .forEach((memberId) => io.to(String(memberId)).emit('user-typing', { chatId, senderId }));
+  });
+
+  socket.on('stop-typing', ({ chatId, senderId, members } = {}) => {
+    if (!chatId || !senderId || !Array.isArray(members)) return;
+    members
+      .filter((memberId) => String(memberId) !== String(senderId))
+      .forEach((memberId) => io.to(String(memberId)).emit('user-stop-typing', { chatId, senderId }));
+  });
+
+  socket.on("clear-unread-messages", message =>{
+    io.to(message.members[0]).to(message.members[1]).emit('message-count-cleared', message);
+      
+  })
+
+  socket.on('disconnect', () => {
+    const userRoom = socket.data.userId;
+    if (!userRoom || !onlineUsers.has(userRoom)) return;
+
+    const sessions = onlineUsers.get(userRoom);
+    sessions.delete(socket.id);
+    if (sessions.size === 0) onlineUsers.delete(userRoom);
+    io.emit('online-users', getOnlineUserIds());
   });
 });
 

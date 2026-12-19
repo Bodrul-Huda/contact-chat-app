@@ -5,7 +5,7 @@ function chatContact(chat, user) {
   return chat.members?.find((member) => member._id !== user?._id);
 }
 
-function UsersList({ query, loadingWorkspace, filteredUsers, sortedChats, selectedChat, user, openContact, openChat }) {
+function UsersList({ query, loadingWorkspace, filteredUsers, sortedChats, selectedChat, user, onlineUsers, openContact, openChat }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
       {loadingWorkspace ? (
@@ -15,7 +15,7 @@ function UsersList({ query, loadingWorkspace, filteredUsers, sortedChats, select
           <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-100/45">People</p>
           {filteredUsers.length ? filteredUsers.map((contact) => (
             <button key={contact._id} type="button" onClick={() => openContact(contact)} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-sky-300/10">
-              <Avatar user={contact} />
+              <Avatar user={contact} isOnline={onlineUsers.includes(String(contact._id))} />
               <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{displayName(contact)}</span><span className="block truncate text-xs text-sky-100/45">{contact.email}</span></span>
               <span className="text-xs text-sky-300">Message</span>
             </button>
@@ -33,7 +33,7 @@ function UsersList({ query, loadingWorkspace, filteredUsers, sortedChats, select
               : contact.email;
             return (
               <button key={chat._id} type="button" onClick={() => openChat(chat)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${active ? "border border-sky-300/20 bg-sky-400/10" : "border border-transparent hover:bg-sky-300/7"}`}>
-                <Avatar user={contact} />
+                <Avatar user={contact} isOnline={onlineUsers.includes(String(contact._id))} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{displayName(contact)}</span><span className="block truncate text-xs text-sky-100/45">{lastMessagePreview}</span></span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-[10px] text-sky-100/35">{chat.lastMessage?.createdAt ? new Date(chat.lastMessage.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""}</span>
