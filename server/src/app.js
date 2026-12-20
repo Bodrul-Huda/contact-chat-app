@@ -7,22 +7,24 @@ import http from 'http';
 import { Server } from 'socket.io';
 
 
+const CLIENT_URL =
+  process.env.CLIENT_URL || 'https://contact-chat-app-1.onrender.com';
+
 const app = express();
 
 const server = http.createServer(app);
+
+const corsOptions = {
+  origin: CLIENT_URL,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  credentials: true,
+};
+
+app.use(cors(corsOptions));
+
 const io = new Server(server, {
-  cors: {
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
-    methods: ['GET', 'POST'],
-  },
+  cors: corsOptions,
 });
-const onlineUsers = new Map();
-
-function getOnlineUserIds() {
-  return Array.from(onlineUsers.keys());
-}
-
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
 app.use(express.json({ limit: '2mb' }));
 
 app.use('/api/auth', authRouter);
