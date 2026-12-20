@@ -29,7 +29,7 @@ function UsersList({ query, loadingWorkspace, filteredUsers, sortedChats, select
             if (!contact) return null;
             const active = selectedChat?._id === chat._id;
             const lastMessagePreview = chat.lastMessage
-              ? `${chat.lastMessage.senderId === user?._id ? "You: " : ""}${chat.lastMessage.text || ""}`
+              ? `${chat.lastMessage.senderId === user?._id ? "You: " : ""}${chat.lastMessage.text || (chat.lastMessage.image ? "Image" : "")}`
               : contact.email;
             return (
               <button key={chat._id} type="button" onClick={() => openChat(chat)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition ${active ? "border border-sky-300/20 bg-sky-400/10" : "border border-transparent hover:bg-sky-300/7"}`}>

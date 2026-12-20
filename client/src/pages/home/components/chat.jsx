@@ -37,14 +37,17 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const messageListRef = useRef(null);
   const messageInputRef = useRef(null);
+  const imageInputRef = useRef(null);
   const emojiComposerRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const [pendingImage, setPendingImage] = useState(null);
   const socket = useMemo(() => io(
     import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || "http://localhost:3000",
     { autoConnect: false },
   ), []);
 
   const selectedContact = selectedChat?.members?.find((member) => member._id !== user?._id);
+  const pendingImageData = pendingImage && pendingImage.chatId === selectedChat?._id ? pendingImage.data : "";
   const loadingMessages = Boolean(selectedChat?._id && loadedMessagesForChat !== selectedChat._id);
   const isContactTyping = String(typingChatId) === String(selectedChat?._id);
 
@@ -130,7 +133,7 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
   }, [selectedChat?.members, selectedChat?._id, socket, user?._id]);
 
   useEffect(() => {
-    if (!selectedChat?._id) return undefined;
+    if (!selectedChat?._id || !user?._id) return undefined;
 
     let active = true;
     let initialLoad = true;
@@ -147,12 +150,14 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
               : message);
             if (active) dispatch(markChatRead(selectedChat._id));
           } catch (error) {
-            if (active && initialLoad) toast.error(error.response?.data?.message || "Could not mark messages as read");
+            if (active && initialLoad && error.response?.status !== 401) {
+              toast.error(error.response?.data?.message || "Could not mark messages as read");
+            }
           }
         }
         if (active) setMessages(nextMessages);
       } catch (error) {
-        if (active && initialLoad) {
+        if (active && initialLoad && error.response?.status !== 401) {
           setMessages([]);
           toast.error(error.response?.data?.message || "Could not load messages");
         }
@@ -223,10 +228,33 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
     });
   }
 
+  function chooseImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)) {
+      toast.error("Choose a JPG, PNG, GIF or WebP image");
+      return;
+    }
+    if (file.size > 1_000_000) {
+      toast.error("Choose an image smaller than 1 MB");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setPendingImage({ chatId: selectedChat?._id, data: reader.result });
+      else toast.error("Could not read the selected image");
+    };
+    reader.onerror = () => toast.error("Could not read the selected image");
+    reader.readAsDataURL(file);
+  }
+
   async function sendMessage(event) {
     event.preventDefault();
     const text = messageText.trim();
-    if (!text || !selectedChat?._id || sending) return;
+    if ((!text && !pendingImageData) || !selectedChat?._id || sending) return;
 
     setSending(true);
     setShowEmojiPicker(false);
@@ -240,6 +268,7 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
       const response = await createNewMessage({
         chatId: selectedChat._id,
         text,
+        ...(pendingImageData ? { image: pendingImageData } : {}),
         ...(replyingTo ? { replyTo: replyingTo._id } : {}),
       });
       const sentMessage = response.message;
@@ -252,6 +281,7 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
       });
       setMessages((current) => [...current, sentMessage]);
       setMessageText("");
+      setPendingImage(null);
       setReplyingTo(null);
 
       const updatedChat = { ...selectedChat, lastMessage: sentMessage, updatedAt: sentMessage.createdAt };
@@ -322,9 +352,10 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
                           {message.forwardedFrom && <p className="mb-1 flex items-center gap-1 text-[10px] italic text-sky-100/55"><Icon name="forward" className="h-3 w-3" />Forwarded</p>}
                           {message.replyTo && <div className={`mb-2 rounded-md border-l-2 px-2 py-1 text-left ${mine ? "border-sky-100/70 bg-sky-950/20" : "border-sky-300 bg-sky-950/50"}`}>
                             <p className="text-[10px] font-semibold">{String(message.replyTo.senderId) === String(user?._id) ? "You" : displayName(selectedContact)}</p>
-                            <p className="line-clamp-2 text-xs text-sky-50/75">{message.replyTo.text}</p>
+                            <p className="line-clamp-2 text-xs text-sky-50/75">{message.replyTo.text || (message.replyTo.image ? "Image" : "")}</p>
                           </div>}
-                          <p className="whitespace-pre-wrap wrap-break-word text-sm leading-6">{message.text}</p>
+                          {message.image && <img src={message.image} alt={message.text || "Image shared in chat"} className="mb-2 max-h-80 max-w-full rounded-lg object-contain" loading="lazy" />}
+                          {message.text && <p className="whitespace-pre-wrap wrap-break-word text-sm leading-6">{message.text}</p>}
                           <p className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${mine ? "text-sky-100/60" : "text-sky-100/35"}`}>
                             {new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
                             {mine && <span title={message.read ? "Seen" : message.delivered ? "Delivered" : "Sent"} aria-label={message.read ? "Seen" : message.delivered ? "Delivered" : "Sent"} className={message.read ? "text-cyan-300" : "text-sky-100/45"}>
@@ -351,9 +382,14 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
               {replyingTo && <div className="flex items-center gap-3 rounded-lg border-l-2 border-sky-300 bg-sky-300/5 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-sky-200">Replying to {String(replyingTo.senderId) === String(user?._id) ? "your message" : displayName(selectedContact)}</p>
-                  <p className="truncate text-xs text-sky-100/60">{replyingTo.text}</p>
+                  <p className="truncate text-xs text-sky-100/60">{replyingTo.text || (replyingTo.image ? "Image" : "")}</p>
                 </div>
                 <button type="button" onClick={() => setReplyingTo(null)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sky-100/60 hover:bg-sky-300/10 hover:text-white" aria-label="Cancel reply"><Icon name="close" className="h-4 w-4" /></button>
+              </div>}
+              {pendingImageData && <div className="flex items-center gap-3 rounded-lg border border-sky-200/10 bg-[#06182c]/60 p-2">
+                <img src={pendingImageData} alt="Selected image preview" className="h-14 w-14 rounded-md object-cover" />
+                <span className="flex-1 text-xs text-sky-100/60">Image ready to send</span>
+                <button type="button" onClick={() => setPendingImage(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-100/60 hover:bg-sky-300/10 hover:text-white" aria-label="Remove image"><Icon name="close" className="h-4 w-4" /></button>
               </div>}
               <div ref={emojiComposerRef} className="relative flex min-w-0 items-center gap-2">
                 {showEmojiPicker && <div className="absolute bottom-full left-0 z-30 mb-2 overflow-hidden rounded-xl border border-sky-200/15 shadow-2xl">
@@ -367,9 +403,11 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
                     />
                   </Suspense>
                 </div>}
+                <input ref={imageInputRef} type="file" accept="image/*" onChange={chooseImage} className="hidden" />
+                <button type="button" onClick={() => imageInputRef.current?.click()} disabled={sending} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-sky-200/15 bg-[#06182c]/70 text-sky-100/60 transition hover:bg-sky-300/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40" aria-label="Attach image" title="Attach image"><Icon name="image" /></button>
                 <button type="button" onClick={() => setShowEmojiPicker((current) => !current)} className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border transition ${showEmojiPicker ? "border-sky-300/40 bg-sky-300/15 text-sky-100" : "border-sky-200/15 bg-[#06182c]/70 text-sky-100/60 hover:bg-sky-300/10 hover:text-white"}`} aria-label="Emoji picker" aria-expanded={showEmojiPicker} title="Emoji picker"><Icon name="emojiPicker" /></button>
                 <input ref={messageInputRef} value={messageText} onChange={handleMessageInputChange} placeholder={`Message ${displayName(selectedContact)}…`} maxLength={2000} className="h-12 min-w-0 flex-1 rounded-xl border border-sky-200/15 bg-[#06182c]/70 px-4 text-sm text-white outline-none placeholder:text-sky-100/35 focus:border-sky-300/45" />
-                <button type="submit" disabled={!messageText.trim() || sending} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-sky-200/25 bg-linear-to-br from-sky-500 to-blue-600 text-white shadow-[0_5px_20px_rgba(14,165,233,0.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send message" title="Send message"><Icon name="send" /></button>
+                <button type="submit" disabled={(!messageText.trim() && !pendingImageData) || sending} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-sky-200/25 bg-linear-to-br from-sky-500 to-blue-600 text-white shadow-[0_5px_20px_rgba(14,165,233,0.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send message" title="Send message"><Icon name="send" /></button>
               </div>
             </form>
           </>
@@ -387,7 +425,7 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
           <div className="flex items-start justify-between gap-4 border-b border-sky-200/10 px-4 py-4">
             <div className="min-w-0">
               <h2 id="forward-dialog-title" className="text-base font-semibold">Forward message</h2>
-              <p className="mt-1 line-clamp-2 text-sm text-sky-100/55">{forwardingMessage.text}</p>
+              <p className="mt-1 line-clamp-2 text-sm text-sky-100/55">{forwardingMessage.text || (forwardingMessage.image ? "Image" : "")}</p>
             </div>
             <button type="button" onClick={() => setForwardingMessage(null)} disabled={forwarding} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sky-100/60 hover:bg-sky-300/10 hover:text-white disabled:opacity-40" aria-label="Close forward dialog"><Icon name="close" className="h-4 w-4" /></button>
           </div>

@@ -15,8 +15,14 @@ export const messageSchema = new mongoose.Schema(
         },
         text: {
             type: String,
-            required: true,
+            default: '',
         },
+        image:{
+            type: String,
+            required: false,
+        },
+        
+
         replyTo: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'Message',

@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
 import Message from '../models/message.js';
 import Chat from '../models/chat.js';
+import { v2 as cloudinary } from 'cloudinary';
 
 
 export const createMessage = async (req, res) => {
     try {
-        const { chatId, text, replyTo, forwardedFrom } = req.body;
+        const { chatId, text, image, replyTo, forwardedFrom } = req.body;
         const chat = await Chat.findById(chatId);
         if (!chat || !chat.members.some(member => member.equals(req.body.userId))) {
             return res.status(404).json({ success: false, message: 'Conversation not found' });
@@ -15,7 +16,12 @@ export const createMessage = async (req, res) => {
             return res.status(400).json({ success: false, message: 'A message cannot be both a reply and a forward' });
         }
 
-        let messageText = text;
+        if (forwardedFrom && image) {
+            return res.status(400).json({ success: false, message: 'A forwarded message cannot include a new image' });
+        }
+
+        let messageText = typeof text === 'string' ? text.trim() : '';
+        let messageImage = '';
         if (replyTo) {
             if (!mongoose.isValidObjectId(replyTo)) {
                 return res.status(400).json({ success: false, message: 'Invalid reply message' });
@@ -35,23 +41,40 @@ export const createMessage = async (req, res) => {
             if (!sourceMessage || !sourceChat || !sourceChat.members.some(member => member.equals(req.body.userId))) {
                 return res.status(404).json({ success: false, message: 'Forwarded message not found' });
             }
-            messageText = sourceMessage.text;
+            messageText = sourceMessage.text || '';
+            messageImage = sourceMessage.image || '';
         }
 
-        if (typeof messageText !== 'string' || !messageText.trim()) {
+        if (image !== undefined) {
+            if (typeof image !== 'string' || !/^data:image\/(?:jpeg|png|gif|webp);base64,/i.test(image)) {
+                return res.status(400).json({ success: false, message: 'Choose a valid image file' });
+            }
+            if (image.length > 1_400_000) {
+                return res.status(400).json({ success: false, message: 'Choose an image smaller than 1 MB' });
+            }
+
+            const uploadedImage = await cloudinary.uploader.upload(image, {
+                folder: 'chat-app/messages',
+                resource_type: 'image',
+            });
+            messageImage = uploadedImage.secure_url;
+        }
+
+        if (!messageText && !messageImage) {
             return res.status(400).json({ success: false, message: 'Message cannot be empty' });
         }
 
         const savedMessage = await Message.create({
             chatId,
             senderId: req.body.userId,
-            text: messageText.trim(),
+            text: messageText,
+            ...(messageImage ? { image: messageImage } : {}),
             ...(replyTo ? { replyTo } : {}),
             ...(forwardedFrom ? { forwardedFrom } : {}),
         });
         await savedMessage.populate([
-            { path: 'replyTo', select: 'text senderId' },
-            { path: 'forwardedFrom', select: 'text senderId' },
+            { path: 'replyTo', select: 'text image senderId' },
+            { path: 'forwardedFrom', select: 'text image senderId' },
         ]);
         chat.lastMessage = savedMessage._id;
         await chat.save();
@@ -74,8 +97,8 @@ export const getAllMessages = async (req, res) => {
             { $set: { delivered: true } }
         );
         const messages = await Message.find({ chatId: req.params.chatId })
-            .populate('replyTo', 'text senderId')
-            .populate('forwardedFrom', 'text senderId')
+            .populate('replyTo', 'text image senderId')
+            .populate('forwardedFrom', 'text image senderId')
             .sort({ createdAt: 1 });
         return res.status(200).json({ success: true, messages });
     } catch (error) {

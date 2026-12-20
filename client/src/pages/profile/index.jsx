@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import toast from "react-hot-toast";
-import { updateUserProfile } from "../../apiCalls/users";
+import { updateUserProfile, uploadProfilePic } from "../../apiCalls/users";
 import { setUser } from "../../redux/userSlice";
 
 const iconPath = {
@@ -33,20 +33,24 @@ function Profile() {
   function choosePhoto(event) {
     const file = event.target.files?.[0];
     if (!file) return;
+
     if (!file.type.startsWith("image/")) {
-      toast.error("Choose an image file");
+      toast.error("Choose a valid image file");
       event.target.value = "";
       return;
     }
-    if (file.size > 1024 * 1024) {
+    if (file.size > 1_000_000) {
       toast.error("Choose an image smaller than 1 MB");
       event.target.value = "";
       return;
     }
 
     const reader = new FileReader();
-    reader.onload = () => setProfilePicture(String(reader.result));
-    reader.onerror = () => toast.error("Could not read that image");
+    reader.onload = () => {
+      if (typeof reader.result === "string") setProfilePicture(reader.result);
+      else toast.error("Could not read the selected image");
+    };
+    reader.onerror = () => toast.error("Could not read the selected image");
     reader.readAsDataURL(file);
   }
 
@@ -59,9 +63,28 @@ function Profile() {
 
     setSaving(true);
     try {
-      const response = await updateUserProfile({ username: username.trim(), profilePicture });
-      dispatch(setUser(response.user));
-      toast.success(response.message || "Profile updated");
+      const currentPicture = user?.profilePicture || "";
+      const pictureChanged = profilePicture !== currentPicture;
+      let updatedUser = user;
+
+      if (pictureChanged && profilePicture.startsWith("data:image/")) {
+        const uploadResponse = await uploadProfilePic(profilePicture);
+        updatedUser = uploadResponse.user;
+      }
+
+      const updates = {};
+      if (username.trim() !== user?.username) updates.username = username.trim();
+      if (pictureChanged && !profilePicture) updates.profilePicture = "";
+
+      if (Object.keys(updates).length) {
+        const response = await updateUserProfile(updates);
+        updatedUser = response.user;
+      }
+
+      dispatch(setUser(updatedUser));
+      setUsername(updatedUser.username);
+      setProfilePicture(updatedUser.profilePicture || "");
+      toast.success("Profile updated successfully");
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not update your profile");
     } finally {
@@ -116,7 +139,7 @@ function Profile() {
               <div>
                 <p className="font-medium">Profile photo</p>
                 <p className="mt-1 text-xs text-sky-100/45">JPG, PNG, GIF or WebP. Maximum 1 MB.</p>
-                {profilePicture && <button type="button" onClick={() => { setProfilePicture(""); if (fileInput.current) fileInput.current.value = ""; }} className="mt-2 text-xs font-medium text-sky-300 underline decoration-sky-300/40 underline-offset-4 hover:text-white">Remove photo</button>}
+                {profilePicture && <button type="button" onClick={() => setProfilePicture("")} className="mt-2 text-xs font-medium text-sky-300 underline decoration-sky-300/40 underline-offset-4 hover:text-white">Remove photo</button>}
               </div>
             </div>
 

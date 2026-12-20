@@ -11,7 +11,7 @@ export const getAllUsers = async () => {
 }
 
 export const uploadProfilePic = async (image) => {
-    const response = await axiosInstance.patch(`${url}/api/auth/profile`, { profilePicture: image });
+    const response = await axiosInstance.post(`${url}/api/auth/upload-picture`, { image });
     return response.data;
 }
 

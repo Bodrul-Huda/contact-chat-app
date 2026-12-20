@@ -194,18 +194,29 @@ export const uploadPictureController = async (req, res) => {
   try {
     const { userId, image } = req.body;
 
-    if (!image || !image.startsWith('data:image/')) {
+    if (typeof image !== 'string' || !image.startsWith('data:image/')) {
       return res.status(400).json({ success: false, message: 'Invalid image format' });
     }
 
-    const profilePicture = await cloudinary.uploader.upload(image, {folder: 'chat-app'}  )
+    if (image.length > 1_400_000) {
+      return res.status(400).json({ success: false, message: 'Choose an image smaller than 1 MB' });
+    }
 
-    const user =await User.findByIdAndUpdate(userId, { profilePicture: profilePicture.secure_url }, { new: true });
+    const uploadedPicture = await cloudinary.uploader.upload(image, { folder: 'chat-app' });
+
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { profilePicture: uploadedPicture.secure_url },
+      { new: true, runValidators: true },
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
     
     return res.status(200).json({
       success: true,
       message: 'Profile picture uploaded successfully',
-      data:user,
+      user,
     });
   } catch (error) {
     console.error('Upload picture error:', error);
