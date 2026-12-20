@@ -7,15 +7,18 @@ import http from 'http';
 import { Server } from 'socket.io';
 
 
-const CLIENT_URL =
-  process.env.CLIENT_URL || 'https://contact-chat-app-1.onrender.com';
+const allowedOrigins = [
+  ...String(process.env.CLIENT_URL || '').split(','),
+  'https://contact-chat-app-1.onrender.com',
+  'http://localhost:5173',
+].map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean);
 
 const app = express();
 
 const server = http.createServer(app);
 
 const corsOptions = {
-  origin: CLIENT_URL,
+  origin: allowedOrigins,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true,
 };
