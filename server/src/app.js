@@ -28,6 +28,12 @@ app.use(cors(corsOptions));
 const io = new Server(server, {
   cors: corsOptions,
 });
+const onlineUsers = new Map();
+
+function getOnlineUserIds() {
+  return Array.from(onlineUsers.keys());
+}
+
 app.use(express.json({ limit: '2mb' }));
 
 app.use('/api/auth', authRouter);
