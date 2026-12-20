@@ -42,7 +42,7 @@ function Chat({ mobileChatOpen, setMobileChatOpen }) {
   const typingTimeoutRef = useRef(null);
   const [pendingImage, setPendingImage] = useState(null);
   const socket = useMemo(() => io(
-    import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || "http://localhost:3000",
+    import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || "https://contact-chat-app.onrender.com",
     { autoConnect: false },
   ), []);
 

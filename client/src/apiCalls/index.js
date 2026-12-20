@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export const url = import.meta.env.VITE_API_URL || "http://localhost:5000";
+export const url = import.meta.env.VITE_API_URL || "https://contact-chat-app.onrender.com";
 
 export const axiosInstance = axios.create({
     headers: { "Content-Type": "application/json" },
